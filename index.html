@@ -60,7 +60,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--ac);box-shadow:0 0 0 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script>
-const {createElement:h,useState,useEffect}=React;
+const {createElement:h,useState,useEffect,useRef}=React;
 /* Storage adapter: swap this object for an API/cloud (Supabase etc.) adapter later. data.user is reserved for auth. */
 const Store={key:'mytasks.v1',load(){try{return JSON.parse(localStorage.getItem(this.key))}catch(e){return null}},save(d){try{localStorage.setItem(this.key,JSON.stringify(d))}catch(e){}}};
 const CATS=['Work','Study','Health','Personal','Finance'],PRI=['High','Medium','Low'],REP=[['once','Once'],['daily','Daily'],['weekly','Weekly'],['monthly','Monthly']];
@@ -466,11 +466,129 @@ function ExpApp({onTitle}){
 const [pf,setPfS]=useState(()=>{try{const x=JSON.parse(localStorage.getItem('myexp.prof'));if(x&&x.list&&x.list.length)return x}catch(e){}return{list:[{id:'p1',name:'Personal'}],cur:'p1'}});
 const setPf=f=>setPfS(x=>{const n=typeof f==='function'?f(x):f;try{localStorage.setItem('myexp.prof',JSON.stringify(n))}catch(e){}return n});
 return h(ExpInner,{key:pf.cur,pid:pf.cur,pf,setPf,onTitle})}
+/* ===== SHOPMATE: product and price memory (offline, local only) ===== */
+const SK={key:'shop.v1',load(){try{return JSON.parse(localStorage.getItem(this.key))}catch(e){return null}},save(d){try{localStorage.setItem(this.key,JSON.stringify(d))}catch(e){}}};
+const SD={v:1,prods:[],cats:{Electrical:['Cable & Wire','Switches','Sockets','MCB','MCCB','RCCB','RCBO','Distribution Board','Lighting','LED Bulb','Electrical Accessories','Other'],Plumbing:['Pipe','Pipe Fittings','Elbow','Tee','Valve','Faucet','Mixer','Water Pump','Water Tank Accessories','Bathroom Accessories','Other']},units:['PCS','M','Box','Roll','Set','Packet','Carton','KG','Liter'],lang:'en',theme:'dark',cur:'SAR',rec:[]};
+const BN={Home:'হোম',Products:'পণ্য',Scan:'স্ক্যান',Settings:'সেটিংস','Total products':'মোট পণ্য',Categories:'ক্যাটাগরি','Add product':'পণ্য যোগ',Search:'খুঁজুন',Favorites:'প্রিয় পণ্য','Recently added':'সদ্য যোগ করা','Recently viewed':'সদ্য দেখা','Low stock':'কম স্টক',Language:'ভাষা',Theme:'থিম',Currency:'মুদ্রা'};
+const hv=v=>v!==''&&v!=null;
+const BL=d=>({id:uid(),name:'',bc:'',img:'',cat:Object.keys(d.cats)[0]||'',sub:'',brand:'',model:'',buy:'',sell:'',disc:'',unit:d.units[0]||'PCS',desc:'',spec:'',sup:'',notes:'',qty:null,low:'',fav:false,at:Date.now(),ph:[],sh:[]});
+const shr=f=>new Promise(ok=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{const s=Math.min(1,480/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>ok(b||f),'image/jpeg',.65)};i.onerror=()=>ok(f);i.src=u});
+function PImg({id,sz=46}){const r=useRec(id||'-');return h('div',{style:{width:sz,height:sz,flex:'none',borderRadius:10,background:'var(--s2)',overflow:'hidden',display:'flex',alignItems:'center',justifyContent:'center',color:'var(--mu)',fontSize:sz/2}},r&&r.url?h('img',{src:r.url,style:{width:'100%',height:'100%',objectFit:'cover'}}):'▣')}
+function Scanner({onCode,onClose}){
+  const vr=useRef(),[err,setErr]=useState(''),[mc,setMc]=useState('');
+  useEffect(()=>{let st,tm,alive=true;(async()=>{try{if(!('BarcodeDetector' in window))throw new Error('ns');const fm=await BarcodeDetector.getSupportedFormats();const det=new BarcodeDetector({formats:fm.filter(f=>f!=='unknown')});st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});if(!alive){st.getTracks().forEach(t=>t.stop());return}vr.current.srcObject=st;await vr.current.play();tm=setInterval(async()=>{try{const r=await det.detect(vr.current);if(r.length&&alive){alive=false;try{navigator.vibrate(60)}catch(e){}onCode(r[0].rawValue)}}catch(e){}},300)}catch(e){setErr(e.message==='ns'?'Camera scanning is not supported in this browser. Type the barcode below.':'Camera not available or permission denied. Type the barcode below.')}})();return()=>{alive=false;clearInterval(tm);st&&st.getTracks().forEach(t=>t.stop())}},[]);
+  return h('div',{style:{position:'fixed',inset:0,background:'#000',zIndex:50,display:'flex',flexDirection:'column'}},
+    h('video',{ref:vr,playsInline:true,muted:true,style:{flex:1,width:'100%',objectFit:'cover',minHeight:0}}),
+    h('div',{style:{position:'absolute',top:'25%',left:'8%',right:'8%',height:'20%',border:'2px solid #27e08a',borderRadius:14,pointerEvents:'none'}}),
+    h('div',{style:{padding:14,paddingBottom:'calc(14px + env(safe-area-inset-bottom,0px))',background:'#0f1726'}},
+      err&&h('div',{className:'sub',style:{color:'#ffb020',marginBottom:8}},err),
+      h('div',{className:'g2',style:{gridTemplateColumns:'1fr auto'}},h('input',{placeholder:'Type barcode',value:mc,onChange:e=>setMc(e.target.value),onKeyDown:e=>e.key==='Enter'&&onCode(mc),style:{marginBottom:0}}),h('button',{className:'btn',onClick:()=>onCode(mc)},'Find')),
+      h('button',{className:'btn g',style:{width:'100%',marginTop:8},onClick:onClose},'Close')));
+}
+function AddBox({ph,onAdd}){const [v,setV]=useState('');const go=()=>{if(v.trim()){onAdd(v.trim());setV('')}};return h('div',{className:'g2',style:{gridTemplateColumns:'1fr auto'}},h('input',{placeholder:ph,value:v,onChange:e=>setV(e.target.value),onKeyDown:e=>e.key==='Enter'&&go()}),h('button',{className:'btn',style:{marginBottom:10},onClick:go},'Add'))}
+function SForm({p,isNew,d,onSave,onDelete,onClose}){
+  const [f,setF]=useState(p),[adds,setAdds]=useState([]),[err,setErr]=useState(''),[cf,setCf]=useState(false);
+  const s=(k,v)=>setF(x=>({...x,[k]:v,...(k==='cat'?{sub:''}:{})}));
+  const lb=l=>h('div',{className:'sub',style:{marginBottom:3}},l);
+  const lab=(k,l,t)=>h('div',null,lb(l),h('input',{type:t||'text',inputMode:t==='number'?'decimal':undefined,step:t==='number'?'any':undefined,value:f[k]==null?'':f[k],onChange:e=>s(k,e.target.value)}));
+  const sel=(k,o,l)=>h('div',null,lb(l),h('select',{value:f[k],onChange:e=>s(k,e.target.value)},o.map(x=>h('option',{key:x,value:x},x||'-'))));
+  const pick=async e=>{const fl=e.target.files[0];e.target.value='';if(!fl)return;const b=await shr(fl),id='shop-'+uid();await IDB.put(id,{b,t:'image/jpeg',n:'p'});setAdds(a=>[...a,id]);s('img',id)};
+  const close=()=>{adds.forEach(i=>IDB.del(i));onClose()};
+  const save=()=>{const n=f.name.trim(),b=String(f.bc||'').trim();if(!n)return setErr('Enter the product name');if(b&&d.prods.some(x=>x.bc===b&&x.id!==f.id))return setErr('This barcode already belongs to another product');onSave({...f,name:n,bc:b},adds)};
+  return h('div',{className:'ov',onClick:close},h('div',{className:'sheet',onClick:e=>e.stopPropagation()},
+    h('h3',{style:{marginTop:0}},isNew?'New product':'Edit product'),
+    h('div',{style:{display:'flex',gap:12,alignItems:'center',marginBottom:10}},h(PImg,{id:f.img,sz:72}),h('label',{className:'btn g'},'Photo',h('input',{type:'file',accept:'image/*',style:{display:'none'},onChange:pick})),f.img&&h('span',{className:'x',onClick:()=>s('img','')},'Remove')),
+    lab('name','Product name *'),lab('bc','Barcode'),
+    h('div',{className:'g2'},sel('cat',Object.keys(d.cats),'Category'),sel('sub',['',...(d.cats[f.cat]||[])],'Subcategory'),lab('brand','Brand'),lab('model','Model number'),lab('sell','Selling price','number'),lab('buy','Purchase price','number'),lab('disc','Discount price','number'),sel('unit',d.units,'Unit'),lab('qty','Stock quantity (optional)','number'),lab('low','Low stock alert at','number')),
+    lab('sup','Supplier'),lab('desc','Description'),lab('spec','Specifications'),lab('notes','Notes'),
+    err&&h('div',{className:'sub',style:{color:'var(--er)',marginBottom:8}},err),
+    h('div',{className:'g2'},h('button',{className:'btn g',onClick:close},'Cancel'),h('button',{className:'btn',onClick:save},'Save')),
+    !isNew&&h('button',{className:'btn g',style:{width:'100%',marginTop:8,color:'var(--er)'},onClick:()=>cf?onDelete(f):setCf(true)},cf?'Tap again to delete':'Delete product')));
+}
+function SView({p,fm,onEdit,onClose,onFav,onStock,onEnable}){
+  const [n,setN]=useState('1'),r=useRec(p.img||'-');
+  const row=(l,v)=>v?h('div',{style:{display:'flex',justifyContent:'space-between',padding:'6px 0',borderBottom:'1px solid var(--bd)'}},h('span',{className:'sub'},l),h('span',{style:{textAlign:'right',maxWidth:'65%'}},v)):null;
+  const low=p.qty!=null&&hv(p.low)&&+p.qty<=+p.low;
+  return h('div',{className:'ov',onClick:onClose},h('div',{className:'sheet',onClick:e=>e.stopPropagation()},
+    r&&r.url&&h('img',{src:r.url,style:{width:'100%',maxHeight:220,objectFit:'contain',borderRadius:12,marginBottom:10}}),
+    h('div',{style:{fontSize:20,fontWeight:700}},p.name),
+    h('div',{style:{fontSize:34,fontWeight:800,color:'var(--ok)',margin:'6px 0'}},fm(hv(p.disc)?p.disc:p.sell),h('span',{className:'sub'},' / '+p.unit)),
+    hv(p.disc)&&hv(p.sell)&&h('div',{className:'sub',style:{textDecoration:'line-through'}},fm(p.sell)),
+    row('Barcode',p.bc),row('Brand',p.brand),row('Model',p.model),row('Category',p.cat+(p.sub?' › '+p.sub:'')),row('Purchase price',hv(p.buy)?fm(p.buy):''),row('Supplier',p.sup),row('Description',p.desc),row('Specifications',p.spec),row('Notes',p.notes),
+    p.qty!=null?h('div',{className:'card',style:{marginTop:10,borderColor:low?'var(--er)':undefined}},h('b',null,'Stock: '+p.qty+' '+p.unit+(low?'  ⚠ Low':'')),h('div',{className:'g2',style:{gridTemplateColumns:'70px 1fr 1fr',marginTop:8}},h('input',{type:'number',value:n,onChange:e=>setN(e.target.value),style:{marginBottom:0}}),h('button',{className:'btn',onClick:()=>onStock(+n||0)},'Stock In'),h('button',{className:'btn g',onClick:()=>onStock(-(+n||0))},'Stock Out'))):h('button',{className:'btn g',style:{width:'100%',marginTop:10},onClick:onEnable},'Track stock for this product'),
+    (p.ph||[]).length>1&&h('div',null,h('h3',null,'Price history'),p.ph.slice(0,6).map((x,i)=>h('div',{key:i,className:'meta'},new Date(x.at).toLocaleDateString()+' · sell '+fm(x.sell)+(hv(x.buy)?' · buy '+fm(x.buy):'')))),
+    h('div',{className:'g2',style:{marginTop:12}},h('button',{className:'btn g',onClick:onFav},p.fav?'★ Favorite':'☆ Favorite'),h('button',{className:'btn',onClick:onEdit},'Edit')),
+    h('button',{className:'btn g',style:{width:'100%',marginTop:8},onClick:onClose},'Close')));
+}
+function ShopApp({onTitle}){
+  const [d,setD]=useState(()=>({...SD,...(SK.load()||{})}));
+  const [tab,setTab]=useState('home'),[m,setM]=useState(null),[sc,setSc]=useState(false),[q,setQ]=useState(''),[fc,setFc]=useState('');
+  useEffect(()=>{SK.save(d)},[d]);
+  useEffect(()=>{const b=document.body.style,l=d.theme==='light';b.background=l?'#eef2f8':'';b.backgroundImage=l?'none':'';return()=>{b.background='';b.backgroundImage=''}},[d.theme]);
+  const L=k=>d.lang==='bn'&&BN[k]||k,fm=n=>hv(n)?d.cur+' '+(+n).toLocaleString('en',{maximumFractionDigits:2}):'-';
+  const up=f=>setD(x=>({...x,...f(x)}));
+  const open=p=>{setM({k:'v',id:p.id});up(x=>({rec:[p.id,...x.rec.filter(i=>i!==p.id)].slice(0,10)}))};
+  const go=c=>{c=String(c).trim();if(!c)return;setSc(false);const p=d.prods.find(x=>x.bc===c);p?open(p):setM({k:'f',isNew:true,p:{...BL(d),bc:c}})};
+  const sv=(f,adds)=>{const old=d.prods.find(x=>x.id===f.id);adds.filter(i=>i!==f.img).forEach(i=>IDB.del(i));if(old&&old.img&&old.img!==f.img)IDB.del(old.img);f={...f,qty:hv(f.qty)?+f.qty:null};if((!old||old.sell!==f.sell||old.buy!==f.buy)&&(hv(f.sell)||hv(f.buy)))f.ph=[{at:Date.now(),sell:f.sell,buy:f.buy},...(f.ph||[])];up(x=>({prods:old?x.prods.map(p=>p.id===f.id?f:p):[f,...x.prods]}));setM({k:'v',id:f.id})};
+  const dp=f=>{if(f.img)IDB.del(f.img);up(x=>({prods:x.prods.filter(p=>p.id!==f.id),rec:x.rec.filter(i=>i!==f.id)}));setM(null)};
+  const pat=(id,g)=>up(x=>({prods:x.prods.map(p=>p.id===id?g(p):p)}));
+  const stock=(id,dq)=>pat(id,p=>({...p,qty:Math.max(0,(+p.qty||0)+dq),sh:[{at:Date.now(),d:dq},...(p.sh||[])].slice(0,50)}));
+  const mp=m&&m.id&&d.prods.find(x=>x.id===m.id);
+  const low=d.prods.filter(p=>p.qty!=null&&hv(p.low)&&+p.qty<=+p.low);
+  const rows=a=>a.length?a.map(p=>h('div',{key:p.id,className:'row',onClick:()=>open(p),style:{cursor:'pointer'}},h(PImg,{id:p.img}),h('div',{className:'grow'},h('div',{className:'ti'},p.name),h('div',{className:'meta'},[p.brand,p.model,p.cat].filter(Boolean).join(' · '))),h('b',{style:{color:'var(--ok)'}},fm(hv(p.disc)?p.disc:p.sell)))):h('div',{className:'meta',style:{padding:'4px 0 8px'}},'Nothing yet');
+  const res=d.prods.filter(p=>(!fc||p.cat===fc)&&(!q||[p.name,p.bc,p.brand,p.model,p.cat,p.sub].some(x=>String(x||'').toLowerCase().includes(q.toLowerCase()))));
+  const rn=c=>{const n=(prompt('Rename category',c)||'').trim();if(!n||n===c||d.cats[n])return;up(x=>{const o={};for(const k in x.cats)o[k===c?n:k]=x.cats[k];return{cats:o,prods:x.prods.map(p=>p.cat===c?{...p,cat:n}:p)}})};
+  const dc=c=>confirm('Delete category '+c+'? Products keep their label.')&&up(x=>{const o={...x.cats};delete o[c];return{cats:o}});
+  const as=(c,v)=>up(x=>({cats:{...x.cats,[c]:x.cats[c].includes(v)?x.cats[c]:[...x.cats[c],v]}}));
+  const ds=(c,s)=>up(x=>({cats:{...x.cats,[c]:x.cats[c].filter(y=>y!==s)}}));
+  const E=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
+  const expC=()=>dl('\ufeff'+['Name','Barcode','Category','Subcategory','Brand','Model','Unit','Purchase','Selling','Discount','Stock','Supplier','Description','Notes'].join(',')+'\n'+d.prods.map(p=>[p.name,p.bc,p.cat,p.sub,p.brand,p.model,p.unit,p.buy,p.sell,p.disc,p.qty,p.sup,p.desc,p.notes].map(E).join(',')).join('\n'),'shopmate-products-'+dk(new Date())+'.csv','text/csv');
+  const expJ=async()=>{const files={};for(const p of d.prods)if(p.img){const x=await IDB.get(p.img);if(x)files[p.img]={t:x.t,n:x.n,u:await rd(x.b)}}dl(JSON.stringify({app:'SHOPMATE',d,files}),'shopmate-backup-'+dk(new Date())+'.json','application/json')};
+  const impJ=async e=>{const fl=e.target.files[0];e.target.value='';if(!fl)return;try{const j=JSON.parse(await fl.text());if(j.app!=='SHOPMATE')throw 0;for(const id in j.files){const f=j.files[id];await IDB.put(id,{b:await (await fetch(f.u)).blob(),t:f.t,n:f.n})}setD({...SD,...j.d});alert('Restored '+j.d.prods.length+' products')}catch(er){alert('Invalid backup file')}};
+  const chip={display:'inline-flex',alignItems:'center',border:'1px solid var(--bd)',borderRadius:20,padding:'4px 10px'};
+  const sel=(k,o,l)=>h('div',null,h('div',{className:'sub',style:{marginBottom:3}},l),h('select',{value:d[k],onChange:e=>up(()=>({[k]:e.target.value}))},o.map(x=>Array.isArray(x)?h('option',{key:x[0],value:x[0]},x[1]):h('option',{key:x,value:x},x))));
+  const light=d.theme==='light';
+  const tabs=[['home','◉',L('Home')],['prods','☰',L('Products')],['scan','▣',L('Scan')],['set','⚙',L('Settings')]];
+  return h('div',{className:light?'shl':'',style:light?{'--bg':'#eef2f8','--s1':'#fff','--s2':'#f3f6fb','--bd':'#d5deec','--tx':'#101828','--mu':'#5b6b86','--ac':'#1f6feb',color:'#101828'}:undefined},
+    light&&h('style',null,'.shl .nav{background:#fffffff2}.shl input,.shl select,.shl textarea{background:#fff;color:#101828}.shl h1{text-shadow:none}'),
+    h('div',{className:'hd'},h('h1',{onClick:onTitle},'SHOPMATE'),h('span',{className:'sub'},'Product & Price')),
+    tab==='home'&&h('div',null,
+      h('div',{className:'g2'},h('div',{className:'card'},h('div',{className:'sub'},L('Total products')),h('div',{style:{fontSize:28,color:'var(--ac)'}},d.prods.length)),h('div',{className:'card'},h('div',{className:'sub'},L('Categories')),h('div',{style:{fontSize:28,color:'var(--ac)'}},Object.keys(d.cats).length))),
+      low.length>0&&h('div',{className:'card',style:{borderColor:'var(--er)'}},'⚠ '+L('Low stock')+': '+low.length),
+      h('div',{className:'g2'},h('button',{className:'btn',onClick:()=>setSc(true)},'▣ '+L('Scan')),h('button',{className:'btn g',onClick:()=>setM({k:'f',isNew:true,p:BL(d)})},'+ '+L('Add product'))),
+      h('button',{className:'btn g',style:{width:'100%',margin:'8px 0'},onClick:()=>setTab('prods')},'🔍 '+L('Search')),
+      d.prods.length?h('div',null,h('h3',null,L('Favorites')),rows(d.prods.filter(p=>p.fav).slice(0,5)),h('h3',null,L('Recently added')),rows([...d.prods].sort((a,b)=>b.at-a.at).slice(0,5)),h('h3',null,L('Recently viewed')),rows(d.rec.map(id=>d.prods.find(p=>p.id===id)).filter(Boolean).slice(0,5))):h('div',{className:'empty'},'Your list is empty. Tap Add product to start.')),
+    tab==='prods'&&h('div',null,h('input',{placeholder:'Search name, barcode, brand, model, category',value:q,onChange:e=>setQ(e.target.value)}),
+      h('select',{value:fc,onChange:e=>setFc(e.target.value)},h('option',{value:''},'All categories'),Object.keys(d.cats).map(c=>h('option',{key:c,value:c},c))),
+      rows(res.slice(0,200)),
+      q&&!res.length&&h('button',{className:'btn',style:{width:'100%'},onClick:()=>setM({k:'f',isNew:true,p:{...BL(d),bc:/^\d+$/.test(q)?q:'',name:/^\d+$/.test(q)?'':q}})},'+ Add "'+q+'"')),
+    tab==='set'&&h('div',null,
+      h('div',{className:'g2'},sel('lang',[['en','English'],['bn','বাংলা']],L('Language')),sel('theme',[['dark','Dark'],['light','Light']],L('Theme'))),
+      sel('cur',['SAR','BDT','USD','AED','INR','EUR','GBP'],L('Currency')),
+      h('h3',null,'Categories'),
+      Object.keys(d.cats).map(c=>h('div',{key:c,className:'card'},h('div',{style:{display:'flex',justifyContent:'space-between'}},h('b',null,c),h('span',null,h('span',{className:'x',onClick:()=>rn(c)},'✎'),h('span',{className:'x',onClick:()=>dc(c)},'✕'))),
+        h('div',{style:{display:'flex',flexWrap:'wrap',gap:6,margin:'8px 0'}},d.cats[c].map(s=>h('span',{key:s,style:chip},s,h('span',{className:'x',style:{padding:'0 0 0 6px',fontSize:11},onClick:()=>ds(c,s)},'✕')))),
+        h(AddBox,{ph:'New subcategory',onAdd:v=>as(c,v)}))),
+      h(AddBox,{ph:'New category',onAdd:v=>up(x=>({cats:x.cats[v]?x.cats:{...x.cats,[v]:[]}}))}),
+      h('h3',null,'Units'),h('div',{style:{display:'flex',flexWrap:'wrap',gap:6,marginBottom:10}},d.units.map(u=>h('span',{key:u,style:chip},u,h('span',{className:'x',style:{padding:'0 0 0 6px',fontSize:11},onClick:()=>up(x=>({units:x.units.filter(y=>y!==u)}))},'✕')))),
+      h(AddBox,{ph:'New unit',onAdd:v=>up(x=>({units:x.units.includes(v)?x.units:[...x.units,v]}))}),
+      h('h3',null,'Backup & restore'),
+      h('button',{className:'btn',style:{width:'100%',marginBottom:8},onClick:expJ},'Backup (JSON, with photos)'),
+      h('button',{className:'btn g',style:{width:'100%',marginBottom:8},onClick:expC},'Export products (CSV for Excel)'),
+      h('div',{className:'sub',style:{margin:'8px 0 4px'}},'Restore from a backup file (replaces current data):'),h('input',{type:'file',onChange:impJ}),
+      h('h3',null,'About'),h('div',{className:'sub'},'SHOPMATE works offline. All data stays on this phone. Clearing browser data erases it, so take backups.')),
+    (tab==='home'||tab==='prods')&&h('button',{className:'fab',onClick:()=>setM({k:'f',isNew:true,p:BL(d)}),'aria-label':'Add product'},'+'),
+    h('div',{className:'nav'},tabs.map(x=>h('button',{key:x[0],className:tab===x[0]?'on':'',onClick:()=>x[0]==='scan'?setSc(true):setTab(x[0])},h('b',null,x[1]),x[2].toUpperCase()))),
+    sc&&h(Scanner,{onCode:go,onClose:()=>setSc(false)}),
+    m&&m.k==='f'&&h(SForm,{key:m.p.id,p:m.p,isNew:m.isNew,d,onSave:sv,onDelete:dp,onClose:()=>setM(m.isNew?null:{k:'v',id:m.p.id})}),
+    mp&&m.k==='v'&&h(SView,{key:mp.id,p:mp,fm,onClose:()=>setM(null),onEdit:()=>setM({k:'f',isNew:false,p:mp}),onFav:()=>pat(mp.id,p=>({...p,fav:!p.fav})),onStock:dq=>stock(mp.id,dq),onEnable:()=>pat(mp.id,p=>({...p,qty:0}))}));
+}
+
 /* ===== Root: hidden switcher on the title ===== */
 function Root(){const [mode,setMode]=useState(()=>{try{return localStorage.getItem('app.mode')||'tasks'}catch(e){return 'tasks'}}),[sw,setSw]=useState(false);
 const pick=x=>{setMode(x);setSw(false);try{localStorage.setItem('app.mode',x)}catch(e){}};
-return h('div',null,mode==='exp'?h(ExpApp,{onTitle:()=>setSw(true)}):h(App,{onTitle:()=>setSw(true)}),sw&&h('div',{className:'ov',style:{zIndex:60},onClick:()=>setSw(false)},h('div',{className:'sheet',onClick:e=>e.stopPropagation()},h('h3',{style:{marginTop:0}},'Open'),
-[['tasks','MY TASKS'],['exp','MY EXPENSES']].map(([k,t])=>h('div',{key:k,className:'row',style:{cursor:'pointer',borderColor:mode===k?'var(--ac)':undefined},onClick:()=>pick(k)},h('div',{className:'grow'},h('div',{className:'ti'},t)),mode===k&&h('b',{style:{color:'var(--ac)'}},'✓'))))))}
+return h('div',null,mode==='exp'?h(ExpApp,{onTitle:()=>setSw(true)}):mode==='shop'?h(ShopApp,{onTitle:()=>setSw(true)}):h(App,{onTitle:()=>setSw(true)}),sw&&h('div',{className:'ov',style:{zIndex:60},onClick:()=>setSw(false)},h('div',{className:'sheet',onClick:e=>e.stopPropagation()},h('h3',{style:{marginTop:0}},'Open'),
+[['tasks','MY TASKS'],['exp','MY EXPENSES'],['shop','SHOPMATE']].map(([k,t])=>h('div',{key:k,className:'row',style:{cursor:'pointer',borderColor:mode===k?'var(--ac)':undefined},onClick:()=>pick(k)},h('div',{className:'grow'},h('div',{className:'ti'},t)),mode===k&&h('b',{style:{color:'var(--ac)'}},'✓'))))))}
 
 ReactDOM.createRoot(document.getElementById('r')).render(h(Root));
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
